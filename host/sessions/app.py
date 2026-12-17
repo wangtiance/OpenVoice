@@ -17,10 +17,10 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
 from .. import jobs as jobs_module, router
-from . import diarizer, notes as notes_module, prompts, speech, tools, vad as vad_module
+from . import diarizer, notes as notes_module, prompts, sing, speech, tools, vad as vad_module
 from .mcp_tools import MCPTools
 from .noise import without_noise
-from .options import Options, RespondRequest, SpeakRequest, SummarizeRequest, Term, TranslateRequest, Turn
+from .options import Options, RespondRequest, SingRequest, SpeakRequest, SummarizeRequest, Term, TranslateRequest, Turn
 
 MODES = ("transcribe", "polish", "translate", "respond", "summarize")
 
@@ -193,6 +193,8 @@ def create_app(transport=None, vad_factory=None, mcp=None, speaker_factory=None)
     labels_on = os.getenv("OPENVOICE_LABS") == "1" and (speaker_factory is not None or diarizer.available())
     speaker_factory = speaker_factory or (lambda: diarizer.DiarSession(diarizer.load()))
     speak_on = os.getenv("OPENVOICE_LABS") == "1" and "tts" in urls  # speech output, until Speak
+    music = sing.configured()
+    singing = False
     limit = int(os.getenv("OPENVOICE_MAX_AUDIO_SECONDS", "600"))
     capacity = int(os.getenv("OPENVOICE_MAX_SESSIONS", "4"))
     if min(limit, capacity) < 1:
@@ -425,6 +427,7 @@ def create_app(transport=None, vad_factory=None, mcp=None, speaker_factory=None)
         return dict(contract="0.9", modes=list(MODES), notes=notes,
                     jobs=dict(enabled=jobs_on, modes=list(JOB_MODES), max_seconds=job_limit),
                     speak=dict(enabled=speak_on, model=models["tts"] if speak_on else None),
+                    sing=dict(enabled=music is not None, model=music.model if music else None),
                     listen=dict(available=vad_module.MODEL.is_file(), vad="silero", vad_models=["silero", "level", "off"],
                                 speakers=labels_on, speaker_model=diarizer.MODEL_ID if labels_on else None),
                     speeds=["accurate", "fast"] if "asr_fast" in urls else ["accurate"], languages=["auto", "en", "zh"],
@@ -792,6 +795,39 @@ def create_app(transport=None, vad_factory=None, mcp=None, speaker_factory=None)
                 raise Fault(502, "tts_failed", "The speech output model returned no whole audio.") from None
         return Response(audio, media_type="audio/wav",
                         headers={"Server-Timing": f"tts;dur={round((time.monotonic()-start)*1000)}"})
+
+    @app.post("/v1/sing")
+    async def sing_song(request: Request):
+        """Text in, a finished WAV out (Labs). Only supplied song inputs go to the configured service."""
+        nonlocal singing
+        auth(request)
+        if music is None:
+            raise Fault(409, "sing_off", "Music output is a Labs feature: set OPENVOICE_LABS=1 and OPENVOICE_MUSIC_URL.")
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > sing.MAX_REQUEST_BYTES:
+                raise Fault(413, "music_request_too_large", "The music request exceeds 64 KiB.")
+            body.extend(chunk)
+        try:
+            req = SingRequest.model_validate_json(body)
+        except ValueError:
+            raise invalid() from None
+        if singing:
+            raise Fault(429, "rate_limited", "A song is already being generated.")
+        start = time.monotonic()
+        singing = True  # one song per host without occupying a speech/listening slot
+        try:
+            audio = await sing.synthesize(app.state.client, music, req.model_dump(exclude_none=True))
+        except (httpx.RequestError, TimeoutError, sing.MusicUnavailable):
+            raise Fault(503, "backend_unavailable", "The music service is unavailable or too slow.") from None
+        except sing.MusicFailed:
+            raise Fault(502, "music_failed", "The music service returned no complete song.") from None
+        finally:
+            singing = False
+        return Response(audio, media_type="audio/wav", headers={
+            "Cache-Control": "no-store",
+            "Server-Timing": f"music;dur={round((time.monotonic()-start)*1000)}",
+        })
 
     @app.post("/v1/summarize")
     async def summarize_text(request: Request):

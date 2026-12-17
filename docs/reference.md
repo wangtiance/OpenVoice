@@ -4,7 +4,7 @@ This is the only interface between OpenVoice clients (desktop input method, phon
 
 Machine-readable form of the HTTP part: [`openapi.yaml`](openapi.yaml). The one WebSocket, `/v1/listen`, is specified below only (OpenAPI has no WebSocket type).
 
-**Status:** all of this API is on `main` (`host/`). The speaker fields in `/v1/listen` are a Labs feature until the Meetings milestone, and `POST /v1/speak` until the Speak milestone. How the host is built behind it: [subsystems/](subsystems/README.md).
+**Status:** host API (`host/`). The speaker fields in `/v1/listen` are a Labs feature until the Meetings milestone, and `POST /v1/speak` until the Speak milestone. How the host is built behind it: [subsystems/](subsystems/README.md).
 
 ## Principles
 
@@ -147,6 +147,7 @@ The LLM never causes an error response; its failures become `warnings: ["polish_
   "jobs": {"enabled": false, "modes": ["transcribe", "polish", "translate"], "max_seconds": 14400},
   "languages": ["auto", "en", "zh"],
   "speak": {"enabled": false, "model": null},
+  "sing": {"enabled": false, "model": null},
   "max_audio_seconds": 600,
   "max_dictionary_terms": 500,
   "audio_formats": ["wav", "pcm_s16le", "m4a", "webm", "mp3"]
@@ -258,6 +259,17 @@ Returns `200` with the speech as `audio/wav` (Qwen3-TTS: 24 kHz mono). The heade
 - **Off by default.** It needs `OPENVOICE_LABS=1` and a speech server, `OPENVOICE_TTS_URL` (see [Settings](#settings)). Otherwise it answers `409 speak_off`. Without Labs, the `OPENVOICE_TTS_*` settings do nothing. `GET /v1/capabilities` shows `speak.enabled`, and `GET /v1/health` lists the `tts` backend (it does not change `status`).
 - **Off the device:** the text goes to `OPENVOICE_TTS_URL` and nowhere else, with `OPENVOICE_TTS_KEY` if set ([cloud-provider](subsystems/cloud-provider.md)). A server that is not on this device receives the text, which in respond mode can quote the user's notes. Set one only with the user's opt-in for this stage. The host logs neither the text nor the audio.
 - **Failures are errors:** a server that can't be reached, or doesn't finish within 120 s, gives `503 backend_unavailable`. An error status, a compressed reply, a reply that is not a whole WAV (a format chunk, then all the audio its data chunk declares), a clip with no samples, or a reply over 32 MB gives `502 tts_failed`. Audio the server marks as cut off at its length limit (`X-Audio-Truncated: true`, which vLLM-Omni sends) gives `413 text_too_long`: the same text would stop again, so send it in shorter parts. A server that doesn't send that header can return a cut-off clip as `200`.
+
+### `POST /v1/sing` (Labs)
+
+Generate one song or instrumental, for example with `{"caption":"Warm jazz piano","duration":10}`.
+Only `caption` is required; add `lyrics` for vocals or a `seed` to repeat the sampling inputs.
+The target duration is 1–60 seconds (default 30). The endpoint returns one finished `audio/wav`, not a stream.
+
+It is off by default (409 `sing_off`), accepts one song at a time (429 `rate_limited`), and waits up to four
+minutes (503 `backend_unavailable`). Requests over 64 KiB get 413 `music_request_too_large`; incomplete
+audio gets 502 `music_failed`. Only the supplied song inputs go to the configured service, never microphone audio,
+conversation history or notes. See [music synthesis](subsystems/music-synthesis.md) for setup and Windows testing.
 
 ## WebSocket: `GET /v1/listen` (the streaming route)
 

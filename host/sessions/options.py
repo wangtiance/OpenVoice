@@ -81,3 +81,11 @@ class SpeakRequest(Fields):
     text: str = Field(min_length=1, max_length=2000)
     language: str = Field(default="auto", pattern=r"^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$")  # the text's language
     voice: str = Field(default="", pattern=r"^[A-Za-z0-9_-]{0,64}$")  # the server's voice name, or empty for its default
+
+
+class SingRequest(Fields):
+    """Music inputs explicitly sent by the caller, never conversation or microphone data."""
+    caption: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    lyrics: str = Field(default="", max_length=4000)
+    duration: float = Field(default=30, ge=1, le=60)
+    seed: int | None = Field(default=None, ge=0, le=2**32 - 1)

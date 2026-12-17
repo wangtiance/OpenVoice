@@ -51,5 +51,6 @@ Translation the user kept on this Mac stays on the local text model when only th
 
 ## Not covered
 
-- Servers that aren't OpenAI-compatible. Put an OpenAI-compatible proxy in front of them.
+- Music uses a separate [ACE Music Labs adapter](music-synthesis.md) and sends only explicitly supplied song fields.
+- Other servers that aren't OpenAI-compatible. Put an OpenAI-compatible proxy in front of them.
 - Costs and rate limits: the server's own errors reach the user as a failed sentence or answer, as a local server's would.

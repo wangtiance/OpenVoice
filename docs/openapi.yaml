@@ -100,6 +100,37 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /v1/sing:
+    post:
+      summary: Generate one song or instrumental (Labs)
+      description: >
+        Requires OPENVOICE_LABS=1 and OPENVOICE_MUSIC_URL. Sends only song inputs to the configured ACE Music service.
+        Returns a WAV after generation finishes, with a four-minute deadline and no partial output.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [caption]
+              additionalProperties: false
+              properties:
+                caption: { type: string, minLength: 1, maxLength: 2000 }
+                lyrics: { type: string, default: "", maxLength: 4000 }
+                duration: { type: number, default: 30, minimum: 1, maximum: 60 }
+                seed: { type: [integer, "null"], minimum: 0, maximum: 4294967295 }
+      responses:
+        "200":
+          description: The finished song as WAV.
+          content:
+            audio/wav:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/summarize:
     post:
       summary: Summarize typed or selected text
@@ -500,6 +531,12 @@ components:
           properties:
             enabled: { type: boolean }
             model: { type: [string, "null"] }
+        sing:
+          type: object
+          description: Music synthesis, POST /v1/sing (Labs)
+          properties:
+            enabled: { type: boolean }
+            model: { type: [string, "null"] }
         max_audio_seconds: { type: integer }
         max_dictionary_terms: { type: integer }
         audio_formats: { type: array, items: { type: string } }
@@ -537,6 +574,6 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, unsupported_option, unauthorized, forbidden_origin, upload_timeout, audio_too_long, bad_audio, rate_limited, asr_failed, backend_unavailable, mt_failed, speak_off, text_too_long, tts_failed, internal]
+              enum: [bad_request, unsupported_option, unauthorized, forbidden_origin, upload_timeout, audio_too_long, bad_audio, rate_limited, asr_failed, backend_unavailable, mt_failed, speak_off, text_too_long, tts_failed, sing_off, music_request_too_large, music_failed, internal]
             message: { type: string }
             retryable: { type: boolean }
